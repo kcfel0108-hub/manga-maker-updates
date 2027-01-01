@@ -43,12 +43,13 @@ if(legacy){
 }
 const find=()=>api('/releases?per_page=100').find(r=>r.tag_name===tag);
 let release=find();
-const props={name:spec.title,body:spec.notes,prerelease:!legacy,make_latest:'false'};
+const props={tag_name:tag,name:spec.title,body:spec.notes,prerelease:!legacy,make_latest:'false'};
 if(!release)release=api('/releases',{...props,tag_name:tag,target_commitish:'main',draft:true});
 assert(trusted(release.author.id));
 assert.equal(release.tag_name,tag);
 const resource='/releases/'+release.id;
-if(release.draft) release=api(resource,{id:release.id,...props});
+if(release.draft) release=api(resource,{id:release.id,...props,draft:true});
+assert.equal(release.tag_name,tag);
 const checkAsset=(a,ref)=>{
     assert(a && trusted(a.uploader.id) && a.state==='uploaded');
     assert.equal(a.name,ref.name);
@@ -102,7 +103,7 @@ const checkAsset=(a,ref)=>{
     assert.equal(release.body.replaceAll('\r\n','\n').trim(),spec.notes.trim());
     assert.equal(release.prerelease,!legacy);
     if(spec.action==='publish' && release.draft){
-        release=api(resource,{id:release.id,make_latest:legacy?'true':'false',draft:false});
+        release=api(resource,{id:release.id,...props,make_latest:legacy?'true':'false',draft:false});
     }
     assert.equal(release.draft,spec.action==='draft');
     if(!release.draft && legacy)assert.equal(release.immutable,true);
