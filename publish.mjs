@@ -1,9 +1,7 @@
 // Public relay. No application source or BOOTH purchase data belongs in this repository.
 import {createHash,verify} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
 const key=`-----BEGIN PUBLIC KEY-----
@@ -57,8 +55,7 @@ const checkAsset=(a,ref)=>{
     assert.equal(a.size,ref.size);
     assert.equal(a.digest,'sha256:'+ref.sha256);
 };
-const scratch=mkdtempSync(path.join(tmpdir(),'booth-'));
-try{
+{
     let fetched=false;
     for(const asset of spec.assets){
         const current=release.assets.find(a=>a.name===asset.name);
@@ -86,9 +83,13 @@ try{
         assert.equal(sum(data),asset.sha256);
         if(asset.name.endsWith('.mmupdate'))assert.equal(data.subarray(0,8).toString(),'MMBOOTH1');
         if(asset.name.endsWith('.zip'))assert.equal(data.readUInt32LE(),0x04034b50);
-        const file=path.join(scratch,asset.name);
-        writeFileSync(file,data,{flag:'wx'});
-        gh(['release','upload',tag,file,'-R',repo]);
+        // Draft releases are not always discoverable by tag. Upload to the verified release ID.
+        const endpoint='https://uploads.github.com/repos/'+repo+resource+'/assets?name='+encodeURIComponent(asset.name);
+        const type=asset.name.endsWith('.zip')?'application/zip':asset.name.endsWith('.txt')?'text/plain':'application/octet-stream';
+        const sent=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+process.env.GH_TOKEN,
+            'Content-Type':type,Accept:'application/vnd.github+json'},body:data,redirect:'error',signal:AbortSignal.timeout(300000)});
+        assert.equal(sent.status,201,'Release asset upload returned '+sent.status);
+        checkAsset(await sent.json(),asset);
         const attached=api(resource);
         assert(attached.draft);
         checkAsset(attached.assets.find(a=>a.name===asset.name),asset);
@@ -106,4 +107,4 @@ try{
     assert.equal(release.draft,spec.action==='draft');
     if(!release.draft && legacy)assert.equal(release.immutable,true);
     console.log(tag,'draft',release.draft,'immutable',release.immutable);
-} finally {rmSync(scratch,{recursive:true,force:true});}
+}
